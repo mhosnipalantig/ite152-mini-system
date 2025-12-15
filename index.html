@@ -91,6 +91,7 @@
                 <tr>
                     <th>DATABASE NAME</th>
                     <th>TABLES</th>
+                    <th>SIZE (KB)</th>
                     <th>ACTIONS</th>
                 </tr>
             </thead>
@@ -130,7 +131,6 @@
         </table>
     </div>
 
-
 </div>
 
 <script>
@@ -167,6 +167,7 @@ async function loadDatabases() {
         tr.innerHTML = `
             <td>${db.name}</td>
             <td>${db.tables}</td>
+            <td>${db.size_kb}</td>
             <td>
                 <button class="btn btn-warning" onclick="backupDB('${db.name}')">Backup</button>
                 <button class="btn btn-danger" onclick="dropDB('${db.name}')">Drop</button>
@@ -175,6 +176,7 @@ async function loadDatabases() {
         tbody.appendChild(tr);
     });
 }
+
 
 /* ----------------------- LOAD BACKUP FILES ----------------------- */
 async function loadBackups() {
@@ -192,6 +194,7 @@ async function loadBackups() {
             <td>${file.modified}</td>
             <td>
                 <button class="btn btn-primary" onclick="restoreBackup('${file.file}')">Restore</button>
+                <button class="btn btn-danger" onclick="deleteBackup('${file.file}')">Delete</button>
             </td>
         `;
         tbody.appendChild(tr);
@@ -243,19 +246,28 @@ async function restoreBackup(file) {
 
     const res = await apiPOST("restore", {file: file, target_db: target});
     if (res.success) {
-        alert("Restored to: " + target);
-        loadDatabases();
+        alert(res.message);  // show success message
+        loadDatabases();     // refresh primary database table list
+        loadBackups();       // refresh backup list to remove deleted file
     } else {
         alert("Error: " + res.error);
     }
 }
 
-/* ----------------------- INIT ----------------------- */
-document.addEventListener("DOMContentLoaded", () => {
-    loadDatabases();
-    loadBackups();
-    showSection("primary");
-});
+/* ----------------------- DELETE BACKUP ----------------------- */
+async function deleteBackup(file) {
+    if (!confirm(`Are you sure you want to delete backup ${file}?`)) return;
+
+    const res = await apiPOST("delete_backup", {file});
+    if (res.success) {
+        alert(res.message);
+        loadBackups();  // refresh the backup list after deletion
+    } else {
+        alert("Error: " + res.error);
+    }
+}
+
+
 
 /* ----------------------- LOAD USERS ----------------------- */
 async function loadUsers() {
@@ -266,7 +278,6 @@ async function loadUsers() {
 
     (data.users || []).forEach(user => {
         const privs = user.privileges.map(p => `${p.database}: ${p.privileges}`).join("; ");
-
         const tr = document.createElement("tr");
         tr.innerHTML = `
             <td>${user.user}</td>
@@ -280,7 +291,6 @@ async function loadUsers() {
         tbody.appendChild(tr);
     });
 }
-
 
 /* ----------------------- CREATE USER ----------------------- */
 async function createUser() {
@@ -359,10 +369,11 @@ async function revokePrivileges(username, host) {
 
 /* ----------------------- INIT ----------------------- */
 document.addEventListener("DOMContentLoaded", () => {
+    loadDatabases();
+    loadBackups();
     loadUsers();
+    showSection("primary");
 });
-
-
 </script>
 
 </body>
