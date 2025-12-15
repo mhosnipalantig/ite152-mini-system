@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Database Management System</title>
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        background: #f2f2f2;
+        margin: 0;
+    }
+    header {
+        background: #2c3e50;
+        color: white;
+        padding: 15px;
+        text-align: center;
+        font-size: 24px;
+        font-weight: bold;
+    }
+    nav {
+        background: #34495e;
+        padding: 10px;
+        display: flex;
+        justify-content: center;
+        gap: 20px;
+    }
+    nav button {
+        padding: 10px 15px;
+        background: #4e657a;
+        color: white;
+        border-radius: 5px;
+        border: none;
+        cursor: pointer;
+    }
+    nav button:hover {
+        background: #6c839a;
+    }
+    .container {
+        padding: 20px;
+    }
+    h2 {
+        border-left: 5px solid #34495e;
+        padding-left: 10px;
+        color: #34495e;
+    }
+    .btn {
+        padding: 8px 14px;
+        color: white;
+        border-radius: 4px;
+        cursor: pointer;
+        border: none;
+    }
+    .btn-primary { background: #2980b9; }
+    .btn-warning { background: #f39c12; }
+    .btn-danger { background: #c0392b; }
+    table {
+        width: 100%;
+        margin-top: 20px;
+        border-collapse: collapse;
+        background: white;
+    }
+    table th, table td {
+        border: 1px solid #cfcfcf;
+        padding: 10px;
+        text-align: center;
+    }
+    table th {
+        background: #e0e0e0;
+    }
+    .section { display: none; }
+</style>
+</head>
+<body>
+
+<header>DATABASE MANAGEMENT SYSTEM</header>
+
+<nav>
+    <button onclick="showSection('primary')">Primary Databases</button>
+    <button onclick="showSection('backup')">Backup Databases</button>
+    <button onclick="showSection('users')">User Management</button>
+</nav>
+
+<div class="container">
+
+    <!-- PRIMARY DB SECTION -->
+    <div id="primary" class="section">
+        <h2>PRIMARY DATABASE</h2>
+        <button class="btn btn-primary" onclick="createDB()">CREATE DATABASE</button>
+        <table>
+            <thead>
+                <tr>
+                    <th>DATABASE NAME</th>
+                    <th>TABLES</th>
+                    <th>ACTIONS</th>
+                </tr>
+            </thead>
+            <tbody id="primaryTable"></tbody>
+        </table>
+    </div>
+
+    <!-- BACKUP DB SECTION -->
+    <div id="backup" class="section">
+        <h2>BACKUP DATABASES</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>FILE</th>
+                    <th>SIZE (KB)</th>
+                    <th>MODIFIED</th>
+                    <th>ACTIONS</th>
+                </tr>
+            </thead>
+            <tbody id="backupTable"></tbody>
+        </table>
+    </div>
+
+    <!-- USER MANAGEMENT SECTION -->
+    <div id="users" class="section">
+        <h2>USER MANAGEMENT</h2>
+        <button class="btn btn-primary" onclick="createUser()">CREATE USER</button>
+        <table>
+            <thead>
+                <tr>
+                    <th>USERNAME</th>
+                    <th>HOST</th>
+                    <th>ACTIONS</th>
+                </tr>
+            </thead>
+            <tbody id="userTable"></tbody>
+        </table>
+    </div>
+
+
+</div>
+
+<script>
+/* ----------------------- UI NAVIGATION ----------------------- */
+function showSection(id) {
+    document.querySelectorAll(".section").forEach(div => div.style.display = "none");
+    document.getElementById(id).style.display = "block";
+}
+
+/* ----------------------- API HELPER -------------------------- */
+const API_BASE = "http://127.0.0.1:5000/";
+
+async function apiPOST(url, body) {
+    const resp = await fetch(API_BASE + url, {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(body)
+    });
+    return resp.json();
+}
+
+/* ----------------------- LOAD PRIMARY DBS ----------------------- */
+async function loadDatabases() {
+    const res = await fetch(API_BASE + "list_databases");
+    const data = await res.json();
+
+    const tbody = document.getElementById("primaryTable");
+    tbody.innerHTML = "";
+
+    if (!data.databases) return;
+
+    data.databases.forEach(db => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td>${db.name}</td>
+            <td>${db.tables}</td>
+            <td>
+                <button class="btn btn-warning" onclick="backupDB('${db.name}')">Backup</button>
+                <button class="btn btn-danger" onclick="dropDB('${db.name}')">Drop</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+/* ----------------------- LOAD BACKUP FILES ----------------------- */
+async function loadBackups() {
+    const res = await fetch(API_BASE + "list_backups");
+    const data = await res.json();
+
+    const tbody = document.getElementById("backupTable");
+    tbody.innerHTML = "";
+
+    (data.backups || []).forEach(file => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td>${file.file}</td>
+            <td>${file.size_kb}</td>
+            <td>${file.modified}</td>
+            <td>
+                <button class="btn btn-primary" onclick="restoreBackup('${file.file}')">Restore</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+/* ----------------------- CREATE DB ----------------------- */
+async function createDB() {
+    const name = prompt("Enter database name:");
+    if (!name) return;
+
+    const res = await apiPOST("create_db", {database: name});
+    if (res.success) {
+        alert("Database created!");
+        loadDatabases();
+    } else {
+        alert("Error: " + res.error);
+    }
+}
+
+/* ----------------------- DROP DB ----------------------- */
+async function dropDB(name) {
+    if (!confirm("Drop database " + name + "?")) return;
+
+    const res = await apiPOST("drop_db", {database: name});
+    if (res.success) {
+        alert("Database dropped.");
+        loadDatabases();
+    } else {
+        alert("Error: " + res.error);
+    }
+}
+
+/* ----------------------- BACKUP DB ----------------------- */
+async function backupDB(name) {
+    const res = await apiPOST("backup_db", { database: name });
+    if (res.success) {
+        alert("Backup created: " + res.file);
+        loadBackups();
+    } else {
+        alert("Error: " + res.error);
+    }
+}
+
+/* ----------------------- RESTORE DB ----------------------- */
+async function restoreBackup(file) {
+    const target = prompt("Restore to database name:");
+    if (!target) return;
+
+    const res = await apiPOST("restore", {file: file, target_db: target});
+    if (res.success) {
+        alert("Restored to: " + target);
+        loadDatabases();
+    } else {
+        alert("Error: " + res.error);
+    }
+}
+
+/* ----------------------- INIT ----------------------- */
+document.addEventListener("DOMContentLoaded", () => {
+    loadDatabases();
+    loadBackups();
+    showSection("primary");
+});
+
+/* ----------------------- LOAD USERS ----------------------- */
+async function loadUsers() {
+    const res = await fetch(API_BASE + "list_users");
+    const data = await res.json();
+    const tbody = document.getElementById("userTable");
+    tbody.innerHTML = "";
+
+    (data.users || []).forEach(user => {
+        const privs = user.privileges.map(p => `${p.database}: ${p.privileges}`).join("; ");
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+            <td>${user.user}</td>
+            <td>${user.host}</td>
+            <td>${privs}</td>
+            <td>
+                <button class="btn btn-warning" onclick="grantPrivileges('${user.user}','${user.host}')">Grant</button>
+                <button class="btn btn-danger" onclick="dropUser('${user.user}','${user.host}')">Drop</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+
+/* ----------------------- CREATE USER ----------------------- */
+async function createUser() {
+    const username = prompt("Enter username:");
+    if (!username) return;
+
+    const res = await fetch(API_BASE + "create_user", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({username})
+    });
+    const data = await res.json();
+    if (data.success) {
+        alert("User created!");
+        loadUsers();
+    } else {
+        alert("Error: " + data.error);
+    }
+}
+
+/* ----------------------- DROP USER ----------------------- */
+async function dropUser(username, host) {
+    if (!confirm(`Drop user ${username}?`)) return;
+
+    const res = await fetch(API_BASE + "drop_user", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({username, host})
+    });
+    const data = await res.json();
+    if (data.success) {
+        alert("User dropped.");
+        loadUsers();
+    } else {
+        alert("Error: " + data.error);
+    }
+}
+
+/* ----------------------- GRANT PRIVILEGES ----------------------- */
+async function grantPrivileges(username, host) {
+    const database = prompt("Enter database (default *):") || "*";
+    const privileges = prompt("Enter privileges (default INSERT, UPDATE, DELETE, CREATE):") || "INSERT, UPDATE, DELETE, CREATE";
+
+    const res = await fetch(API_BASE + "grant_privileges", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({username, host, database, privileges})
+    });
+    const data = await res.json();
+    if (data.success) {
+        alert("Privileges granted.");
+        loadUsers();
+    } else {
+        alert("Error: " + data.error);
+    }
+}
+
+/* ----------------------- REVOKE PRIVILEGES ----------------------- */
+async function revokePrivileges(username, host) {
+    const database = prompt("Enter database (default *):") || "*";
+    const privileges = prompt("Enter privileges (default INSERT, UPDATE, DELETE, CREATE):") || "INSERT, UPDATE, DELETE, CREATE";
+
+    const res = await fetch(API_BASE + "revoke_privileges", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({username, host, database, privileges})
+    });
+    const data = await res.json();
+    if (data.success) {
+        alert("Privileges revoked.");
+        loadUsers();
+    } else {
+        alert("Error: " + data.error);
+    }
+}
+
+/* ----------------------- INIT ----------------------- */
+document.addEventListener("DOMContentLoaded", () => {
+    loadUsers();
+});
+
+
+</script>
+
+</body>
+</html>
