@@ -14,9 +14,9 @@ MYSQL_HOST = "localhost"
 MYSQL_USER = "root"
 MYSQL_PASSWORD = ""   # add password if you have one
 
-# XAMPPP PATHS (IMPORTANT)
-MYSQL_PATH = r"C:\xamppp\mysql\bin\mysql.exe"
-MYSQLDUMP_PATH = r"C:\xamppp\mysql\bin\mysqldump.exe"
+# XAMPP PATHS (IMPORTANT)
+MYSQL_PATH = r"C:\Xampps\mysql\bin\mysql.exe"
+MYSQLDUMP_PATH = r"C:\Xampps\mysql\bin\mysqldump.exe"
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BACKUP_FOLDER = os.path.join(BASE_DIR, "backups")
@@ -80,6 +80,32 @@ def list_databases():
 
     return jsonify({"databases": databases})
 
+# ================= LIST TABLES IN DATABASE =================
+@app.route("/list_tables", methods=["POST"])
+def list_tables():
+    data = request.json
+    database = data.get("database")
+    
+    if not database:
+        return jsonify({"success": False, "error": "Database name required"})
+
+    try:
+        conn = mysql.connector.connect(
+            host=MYSQL_HOST,
+            user=MYSQL_USER,
+            password=MYSQL_PASSWORD,
+            database=database
+        )
+        cursor = conn.cursor()
+        cursor.execute("SHOW TABLES")
+        tables = [row[0] for row in cursor.fetchall()]
+        return jsonify({"success": True, "tables": tables})
+    except mysql.connector.Error as e:
+        return jsonify({"success": False, "error": str(e)})
+    finally:
+        cursor.close()
+        conn.close()
+
 
 # ================= CREATE DATABASE =================
 @app.route("/create_db", methods=["POST"])
@@ -99,6 +125,142 @@ def create_db():
     finally:
         cursor.close()
         conn.close()
+
+# ================= CREATE TABLE =================
+@app.route("/create_table", methods=["POST"])
+def create_table():
+    data = request.json
+    database = data.get("database")
+    table = data.get("table")
+    columns = data.get("columns")
+
+    if not database or not table or not columns:
+        return jsonify({"success": False, "error": "Missing parameters"})
+
+    column_defs = []
+    primary_keys = []
+    auto_increment_used = False
+
+    for col in columns:
+        name = col["name"]
+        col_type = col["type"].upper()
+        length = col.get("length")
+
+        # Base column definition
+        col_def = f"`{name}` {col_type}"
+
+        if col_type == "VARCHAR":
+            col_def += f"({length or 255})"
+
+        # AUTO_INCREMENT rules
+        if col.get("auto_increment"):
+            if col_type not in ("INT", "BIGINT"):
+                return jsonify({
+                    "success": False,
+                    "error": f"AUTO_INCREMENT not allowed on {col_type} column '{name}'"
+                })
+            if auto_increment_used:
+                return jsonify({
+                    "success": False,
+                    "error": "Only one AUTO_INCREMENT column is allowed"
+                })
+            auto_increment_used = True
+            col_def += " AUTO_INCREMENT"
+
+        column_defs.append(col_def)
+
+        if col.get("primary"):
+            primary_keys.append(f"`{name}`")
+
+    # AUTO_INCREMENT must be PRIMARY KEY
+    if auto_increment_used and not primary_keys:
+        return jsonify({
+            "success": False,
+            "error": "AUTO_INCREMENT column must be PRIMARY KEY"
+        })
+
+    if primary_keys:
+        column_defs.append(f"PRIMARY KEY ({', '.join(primary_keys)})")
+
+    create_sql = f"""
+        CREATE TABLE `{table}` (
+            {', '.join(column_defs)}
+        )
+    """
+
+    try:
+        conn = mysql.connector.connect(
+            host=MYSQL_HOST,
+            user=MYSQL_USER,
+            password=MYSQL_PASSWORD,
+            database=database
+        )
+        cursor = conn.cursor()
+        cursor.execute(create_sql)
+        conn.commit()
+        return jsonify({"success": True})
+    except mysql.connector.Error as e:
+        return jsonify({"success": False, "error": str(e)})
+    finally:
+        cursor.close()
+        conn.close()
+
+# ================= RENAME TABLE =================
+@app.route("/rename_table", methods=["POST"])
+def rename_table():
+    data = request.json
+    database = data.get("database")
+    old_name = data.get("old_name")
+    new_name = data.get("new_name")
+
+    if not database or not old_name or not new_name:
+        return jsonify({"success": False, "error": "Missing parameters"})
+
+    try:
+        conn = mysql.connector.connect(
+            host=MYSQL_HOST,
+            user=MYSQL_USER,
+            password=MYSQL_PASSWORD,
+            database=database
+        )
+        cursor = conn.cursor()
+        cursor.execute(f"RENAME TABLE `{old_name}` TO `{new_name}`")
+        conn.commit()
+        return jsonify({"success": True})
+    except mysql.connector.Error as e:
+        return jsonify({"success": False, "error": str(e)})
+    finally:
+        cursor.close()
+        conn.close()
+
+# ================= DROP TABLE =================
+@app.route("/drop_table", methods=["POST"])
+def drop_table():
+    data = request.json
+    database = data.get("database")
+    table = data.get("table")
+
+    if not database or not table:
+        return jsonify({"success": False, "error": "Database and table required"})
+
+    try:
+        conn = mysql.connector.connect(
+            host=MYSQL_HOST,
+            user=MYSQL_USER,
+            password=MYSQL_PASSWORD,
+            database=database
+        )
+        cursor = conn.cursor()
+        cursor.execute(f"DROP TABLE `{table}`")
+        conn.commit()
+        return jsonify({"success": True})
+    except mysql.connector.Error as e:
+        return jsonify({"success": False, "error": str(e)})
+    finally:
+        cursor.close()
+        conn.close()
+
+
 
 # ================= DROP DATABASE =================
 @app.route("/drop_db", methods=["POST"])
@@ -195,7 +357,7 @@ def restore():
     conn.close()
 
     # RUN MYSQL RESTORE
-    mysql_path = r"C:\xamppp\mysql\bin\mysql.exe"
+    mysql_path = r"C:\Xampps\mysql\bin\mysql.exe"
     cmd = f'"{mysql_path}" -u{MYSQL_USER} {target_db} < "{filepath}"'
 
     try:
